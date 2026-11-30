@@ -44,9 +44,9 @@ def display():
     st.plotly_chart(px.line(selected, x="월", y=y, color="시장", markers=True,
                             labels={"방문객":"방문 연인원(명)", "시장":"국가·지역"}).update_xaxes(dtick=1), width="stretch")
     peaks = selected.loc[selected.groupby("시장").방문객.idxmax()].set_index("시장").loc[markets]
-    st.caption("선택 기간 최고 월　" + " · ".join(f"{name} {row.월}월" for name, row in peaks.iterrows()))
+    st.caption("선택 기간 최고 월　" + " · ".join(f"{name} {int(row.월)}월" for name, row in peaks.iterrows()))
     st.write("**국가별 연간 계절 방문 비중**")
-    st.caption("월 범위와 관계없이 각 국가의 1~12월 방문객이 분모입니다. 봄 3~5월 · 여름 6~8월 · 가을 9~11월 · 겨울은 해당 연도 1·2·12월")
+    st.caption("월 범위와 관계없이 각 국가의 1–12월 방문객이 분모입니다. 봄 3–5월 · 여름 6–8월 · 가을 9–11월 · 겨울은 해당 연도 1·2·12월")
     full["계절"] = full.월.map(lambda m: ["겨울","봄","여름","가을","겨울"][m//3])
     season = full.groupby(["시장","계절"], as_index=False).방문객.sum()
     season["연간 비중(%)"] = 100 * season.방문객 / season.시장.map(totals)
