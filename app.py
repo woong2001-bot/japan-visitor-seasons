@@ -1,21 +1,22 @@
 import streamlit as st
 import arrivals
-from lodging import traveler, marketing, load
+from lodging import traveler, popular_regions, load
 
-st.set_page_config(page_title="일본을 찾는 계절",layout="wide")
-st.title("일본을 찾는 계절")
-st.write("여행자는 지역의 숙박 성수기를, 브랜드는 국가별 캠페인 후보지와 시기를 살펴보세요.")
-st.caption("국가별 방일 패턴과 도도부현별 숙박 수요로 살펴보는 여행·관광 마케팅 인사이트　|　2023–2025")
-trip, brand, entry = st.tabs(["일본 여행 인사이트","관광 마케팅 인사이트","국가별 방일 패턴"])
+st.set_page_config(page_title="일본여행 언제갈까?", layout="wide")
+st.title("일본여행 언제갈까?")
+st.write("국가별 방일 방문객과 일본 47개 도도부현의 숙박 수요로 알아보는 여행 시기")
+st.write("일본 여행을 준비하고 있다면, 과거 방문객과 숙박 데이터를 통해 여행 시기와 지역별 수요를 비교해 보세요.")
+st.caption("언제? → 국가별 방일 패턴　·　어디로? → 지역별 여행 수요　·　누가 어디에? → 나라별 인기 숙박 지역")
+entry, trip, regions = st.tabs(["국가별 방일 패턴", "지역별 여행 수요", "나라별 인기 숙박 지역"])
 total, origins, geo = load()
-with trip:
-    traveler(total,geo)
-with brand:
-    marketing(total,origins,geo)
 with entry:
-    st.subheader("한국·대만·미국의 방일 시기")
-    st.caption("JNTO 국경 방문 연인원(명) · 숙박 일수와 별도로 집계합니다.")
     arrivals.display()
+with trip:
+    st.subheader("여행할 지역의 숙박 수요는 언제 높았을까?")
+    traveler(total, geo)
+with regions:
+    st.subheader("각 나라의 여행객은 일본 어디에 많이 숙박했을까?")
+    popular_regions(total, origins, geo)
 st.divider()
 st.caption("숙박 원자료: 일본 관광청 숙박여행통계조사 연간 확정표. 지도: 국토교통성 국토수치정보 N03(2025), CC BY 4.0. 도도부현 경계를 단순화했습니다.")
 st.markdown("[숙박 원표](https://www.mlit.go.jp/kankocho/tokei_hakusyo/shukuhakutokei.html) · [행정경계](https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N03-2025.html) · [지도 이용조건](https://creativecommons.org/licenses/by/4.0/) · [JNTO 방일 외객](https://www.jnto.go.jp/statistics/data/visitors-statistics/)")
