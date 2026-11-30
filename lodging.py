@@ -1,0 +1,125 @@
+from calendar import isleap, monthrange
+import json
+from pathlib import Path
+import shutil
+import tempfile
+
+import pandas as pd
+import plotly
+import plotly.express as px
+import plotly.graph_objects as go
+import streamlit as st
+import streamlit.components.v1 as components
+
+ROOT = Path(__file__).parent
+DEFAULT = ["한국", "중국", "대만", "미국", "홍콩"]
+SCALE = [[0,"#dcf2ed"],[0.4,"#85c6ba"],[0.7,"#338f89"],[1,"#095758"]]
+
+@st.cache_data
+def load():
+    total = pd.read_csv(ROOT/"data/prefecture_total_stays.csv",keep_default_na=False,na_values={"nights":[""],"occupancy":[""]})
+    origin = pd.read_csv(ROOT/"data/prefecture_nationality_stays.csv.gz",keep_default_na=False,na_values={"nights":[""]})
+    geo = json.loads((ROOT/"data/prefectures.geojson").read_text())
+    return total, origin, geo
+
+@st.cache_resource
+def map_component():
+    # Serve the Plotly bundle already installed with Python, without external map tiles.
+    directory = Path(tempfile.mkdtemp())
+    shutil.copy(ROOT/"map_ui/index.html",directory)
+    shutil.copy(Path(plotly.__file__).parent/"package_data/plotly.min.js",directory)
+    return components.declare_component("prefecture_map",path=str(directory))
+
+def number(value, digits=0):
+    return "자료 없음" if pd.isna(value) else f"{value:,.{digits}f}"
+
+def pick_region(frame,geo,value,label,key,version):
+    names = frame.set_index("code").region.to_dict()
+    widget = key+"_region"
+    if widget not in st.session_state:
+        st.session_state[widget]=13
+    # A click is consumed once. The drop-down remains available on small screens.
+    frame=frame.copy()
+    frame["tip"]=[f"{name}<br>{label}　{number(v,1 if value=='index' else 0)}" for name,v in zip(frame.region,frame[value])]
+    trace=dict(geojson=geo,locations=frame.code.astype(str).tolist(),featureidkey="id",
+               marker_line_width=0.8,marker_line_color="#ffffff",hovertemplate="%{text}<extra></extra>",text=frame.tip.tolist())
+    fig=go.Figure(go.Choroplethmap(**trace,z=[0]*len(frame),colorscale=[[0,"#ccd1d2"],[1,"#ccd1d2"]],showscale=False))
+    fig.add_trace(go.Choroplethmap(**trace,z=frame[value].tolist(),colorscale=SCALE,
+        colorbar=dict(title="지수" if value=="index" else "인박",thickness=12,len=.65),zmin=0))
+    fig.update_layout(map=dict(style="white-bg",center=dict(lat=35.6,lon=136.3)),margin=dict(t=0,b=0,l=0,r=0),paper_bgcolor="#fff",clickmode="event")
+    event=map_component()(figure=json.loads(fig.to_json()),version=version,key=key+"_map",default=None)
+    if event and event.get("version")==version and event!=st.session_state.get(key+"_last"):
+        st.session_state[key+"_last"]=event
+        st.session_state[widget]=int(event["id"])
+    return st.selectbox("상세 지역",list(names),format_func=names.get,key=widget)
+
+def chart(fig):
+    fig.update_layout(margin=dict(t=12,b=12),legend_title_text="")
+    st.plotly_chart(fig,width="stretch")
+
+def traveler(total,geo):
+    col=st.columns(3)
+    year=col[0].selectbox("숙박 연도",[2025,2024,2023])
+    month=col[1].selectbox("여행 예정 월",range(1,13),index=9,format_func=lambda n:f"{n}월")
+    metric=col[2].selectbox("지도 색상 기준",["숙박 수요 집중 지수","전체 숙박 수요"])
+    data=total[(total.year==year)&(total.code>0)].copy()
+    annual=data[data.month==0].set_index("code").nights
+    months=data[data.month>0].copy()
+    valid=months.groupby("code").nights.count().eq(12)
+    denominator=months.code.map(annual.where(valid & annual.gt(0)))
+    days=months.month.map(lambda m:monthrange(year,m)[1])
+    months["index"]=months.nights/days/(denominator/(365+isleap(year)))*100
+    view=months[months.month==month]
+    st.caption("전체 시설 규모 · 일본인과 외국인의 합계 · 1명이 2박하면 2인박입니다.")
+    field="index" if metric.startswith("숙박 수요 집중") else "nights"
+    code=pick_region(view,geo,field,"집중 지수" if field=="index" else "전체 숙박(인박)","trip",f"{year}-{month}-{field}")
+    row=view[view.code==code].iloc[0]
+    series=months[months.code==code]
+    st.subheader(f"{row.region} · {row.jp}　{month}월")
+    a,b,c=st.columns(3)
+    a.metric("전체 숙박(인박)",number(row.nights));b.metric("집중 지수",number(row["index"],1));c.metric("객실 가동률(%)",number(row.occupancy,1))
+    if pd.notna(row["index"]):
+        st.write(f"이 달의 하루 평균 숙박 수요는 같은 해 지역 평균의 {row['index']:.1f}%입니다.")
+    fig=px.line(series,x="month",y="nights",markers=True,labels={"month":"월","nights":"숙박 연인원(인박)"},color_discrete_sequence=["#087b77"])
+    fig.update_xaxes(dtick=1);fig.update_yaxes(rangemode="tozero");chart(fig)
+    if series.nights.notna().all():
+        hi=series.loc[series.nights.idxmax()];lo=series.loc[series.nights.idxmin()]
+        st.write(f"월간 숙박 합계는 {int(hi.month)}월에 가장 많고({number(hi.nights)}인박), {int(lo.month)}월에 가장 적었습니다({number(lo.nights)}인박).")
+    st.caption("프로젝트 계산 지수 = (월 숙박 ÷ 그 달 일수) ÷ (공식 연간 숙박 ÷ 365일 또는 366일) × 100. 거리 혼잡·당일 여행객·주민 이동은 측정하지 않습니다.")
+
+def marketing(total,origin,geo):
+    year=st.selectbox("캠페인 검토 연도",[2025,2024,2023])
+    start,end=st.slider("검토 월 범위",1,12,(10,10))
+    markets=st.multiselect("국가·지역",origin.market.unique(),default=DEFAULT,key="target")
+    st.caption("종업원 10명 이상 시설 · 국적(출신지) 기준 · 여러 시장을 고르면 지도는 선택 시장 합계, 아래 차트는 개별 시장입니다.")
+    if not markets:
+        st.info("숙박 수요를 비교할 시장을 하나 이상 골라 주세요.")
+        return
+    span=end-start+1
+    data=origin[(origin.year==year)&origin.market.isin(markets)&origin.month.between(start,end)]
+    by=data.groupby(["code","market"]).nights.sum(min_count=span).reset_index()
+    national=by[by.code==0].set_index("market").nights
+    by["share"]=100*by.nights/by.market.map(national.where(national.gt(0)))
+    names=total[(total.year==year)&(total.month==start)&(total.code>0)][["code","region"]]
+    sums=by.groupby("code").nights.sum(min_count=len(markets))
+    view=names.assign(nights=names.code.map(sums))
+    code=pick_region(view,geo,"nights","선택 시장 합계(인박)","brand",str((year,start,end,markets)))
+    local=by[by.code==code]; region=names.set_index("code").loc[code,"region"]
+    st.subheader(f"{region} · {start}~{end}월")
+    st.metric("선택 시장 합계(인박)",number(sums.get(code)))
+    st.write("시장별 숙박 규모")
+    chart(px.bar(local,x="market",y="nights",labels={"market":"시장","nights":"숙박 연인원(인박)"},color_discrete_sequence=["#127d79"]))
+    st.write("선택 기간의 월별 숙박 수요")
+    series=data[data.code==code].sort_values("month").copy()
+    chart(px.line(series,x="month",y="nights",color="market",markers=True,labels={"month":"월","nights":"숙박 연인원(인박)","market":"시장"}).update_xaxes(dtick=1))
+    st.write("각 시장의 전국 숙박 중 이 지역의 비중")
+    chart(px.bar(local,x="market",y="share",text_auto=".1f",labels={"market":"시장","share":"동일 시장 전국 대비 (%)"},color_discrete_sequence=["#267c7b"]))
+    st.caption("분모는 같은 기간·시장·시설 범위의 공식 전국 행입니다. 전국과 지역별 공표값에는 반올림 차이가 있습니다.")
+    if local.nights.notna().any():
+        best=local.loc[local.nights.idxmax()]
+        st.write(f"**관찰**　선택한 시장 중 {region} 숙박 규모가 가장 큰 시장은 {best.market}({number(best.nights)}인박)입니다.")
+        st.write(f"**제안**　{region}에서 {best.market} 고객 대상 기획을 검토할 수 있습니다. 예약 시점·구매·광고 전환율 자료로 적합성을 추가 확인하세요.")
+    if series.flag.eq("*").any():
+        st.info("선택 지역·기간에 표준오차율 30% 이상인 원표 추정값(*)이 포함되어 있습니다.")
+    with st.expander("월별 수치와 원표 주석"):
+        st.dataframe(series[["month","market","nights","flag"]].rename(columns={"month":"월","market":"시장","nights":"인박","flag":"원표 표시"}),hide_index=True)

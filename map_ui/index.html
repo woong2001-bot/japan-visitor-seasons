@@ -1,0 +1,14 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;font-family:system-ui;color:#173c43}#map{width:100%;height:420px}#hint{position:absolute;top:12px;left:14px;padding:5px 9px;background:#fff;color:#194f52;font-size:13px;pointer-events:none}</style><div id="map"></div><div id="hint">지역에 마우스를 올리거나 눌러 보세요</div><script src="plotly.min.js"></script><script>
+const map=document.querySelector('#map');
+function send(type,extra={}){parent.postMessage({isStreamlitMessage:true,type:'streamlit:'+type,...extra},'*')}
+let bound=false;
+window.addEventListener('message',async event=>{
+ if(event.source!==parent||event.data.type!=='streamlit:render')return;
+ const {figure,version}=event.data.args;
+ figure.layout.map.zoom=Math.min(4.45,Math.log2(Math.min(innerWidth/26,420/28)*360/512));
+ await Plotly.react(map,figure.data,figure.layout,{responsive:true,displayModeBar:false,scrollZoom:true});
+ if(!bound){map.on('plotly_click',e=>{const id=e.points[0].location;if(id)send('setComponentValue',{value:{id,version,stamp:Date.now()},dataType:'json'})});bound=true}
+ send('setFrameHeight',{height:425})
+});
+send('componentReady',{apiVersion:1});send('setFrameHeight',{height:425})
+</script></html>
