@@ -51,11 +51,17 @@ def pick_region(frame,geo,value,label,key,version):
         colorbar=dict(title="지수" if value=="index" else "인박",thickness=12,len=.65),zmin=0))
     fig.update_layout(map=dict(style="white-bg",center=dict(lat=35.6,lon=136.3)),margin=dict(t=0,b=0,l=0,r=0),paper_bgcolor="#fff",clickmode="event")
     event=map_component()(figure=json.loads(fig.to_json()),version=version,key=key+"_map",default=None)
-    if event and event.get("version")==version and event!=st.session_state.get(key+"_last"):
+    # Codes identify the same prefecture in every year and month.
+    changed = bool(event and event != st.session_state.get(key+"_last")
+                   and int(event["id"]) in names)
+    if changed:
         st.session_state[key+"_last"]=event
         st.session_state[widget]=int(event["id"])
+    selected=st.selectbox("상세 지역",list(names),format_func=names.get,key=widget)
+    # Render the widget before rerunning so Streamlit keeps its selection.
+    if changed:
         st.rerun()
-    return st.selectbox("상세 지역",list(names),format_func=names.get,key=widget)
+    return selected
 
 def chart(fig):
     fig.update_layout(margin=dict(t=12,b=12),legend_title_text="")
