@@ -73,6 +73,9 @@ def traveler(total,geo):
     st.caption("전체 시설 규모 · 일본인과 외국인의 합계 · 1명이 2박하면 2인박입니다.")
     field="index" if metric.startswith("숙박 수요 집중") else "nights"
     code=pick_region(view,geo,field,"집중 지수" if field=="index" else "전체 숙박(인박)","trip",f"{year}-{month}-{field}")
+    if view.nights.notna().any():
+        top=view.loc[view.nights.idxmax()]
+        st.caption(f"{year}년 {month}월 숙박 규모가 가장 큰 지역은 {top.region}({number(top.nights)}인박)입니다.")
     row=view[view.code==code].iloc[0]
     series=months[months.code==code]
     st.subheader(f"{row.region} · {row.jp}　{month}월")
@@ -115,6 +118,15 @@ def marketing(total,origin,geo):
     st.write("각 시장의 전국 숙박 중 이 지역의 비중")
     chart(px.bar(local,x="market",y="share",text_auto=".1f",labels={"market":"시장","share":"동일 시장 전국 대비 (%)"},color_discrete_sequence=["#267c7b"]))
     st.caption("분모는 같은 기간·시장·시설 범위의 공식 전국 행입니다. 전국과 지역별 공표값에는 반올림 차이가 있습니다.")
+    with st.expander("이 지역의 연간 계절 패턴"):
+        st.caption("같은 연도·지역의 12개월 전체 기준입니다. 겨울은 해당 역년의 1·2·12월입니다.")
+        full = origin[(origin.year==year) & (origin.code==code) & (origin.month>0) & origin.market.isin(markets)].copy()
+        full["계절"] = full.month.map(lambda m: ["겨울","봄","여름","가을","겨울"][m//3])
+        season = full.groupby(["market","계절"]).nights.sum(min_count=3).unstack()
+        st.dataframe(season[["봄","여름","가을","겨울"]].rename_axis("시장별 인박"),width="stretch")
+    if view.nights.notna().any():
+        top = view.loc[view.nights.idxmax()]
+        st.caption(f"선택 시장 합계의 지역 1위는 {top.region}({number(top.nights)}인박)입니다.")
     if local.nights.notna().any():
         best=local.loc[local.nights.idxmax()]
         st.write(f"**관찰**　선택한 시장 중 {region} 숙박 규모가 가장 큰 시장은 {best.market}({number(best.nights)}인박)입니다.")
