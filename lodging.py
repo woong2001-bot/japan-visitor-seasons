@@ -1,4 +1,6 @@
-from calendar import isleap, monthrange
+from calendar import monthrange
+from demand import monthly_demand
+from destinations import climate_text
 import json
 from pathlib import Path
 import shutil
@@ -67,18 +69,12 @@ def chart(fig):
     fig.update_layout(margin=dict(t=12,b=12),legend_title_text="")
     st.plotly_chart(fig,width="stretch")
 
-def traveler(total,geo):
+def traveler(total,geo,climate):
     col=st.columns(3)
     year=col[0].selectbox("숙박 연도",[2025,2024,2023])
     month=col[1].selectbox("여행 예정 월",range(1,13),index=9,format_func=lambda n:f"{n}월")
     metric=col[2].selectbox("지도 색상 기준",["숙박 수요 집중 지수","전체 숙박 수요"])
-    data=total[(total.year==year)&(total.code>0)].copy()
-    annual=data[data.month==0].set_index("code").nights
-    months=data[data.month>0].copy()
-    valid=months.groupby("code").nights.count().eq(12)
-    denominator=months.code.map(annual.where(valid & annual.gt(0)))
-    days=months.month.map(lambda m:monthrange(year,m)[1])
-    months["index"]=months.nights/days/(denominator/(365+isleap(year)))*100
+    months=monthly_demand(total, year)
     view=months[months.month==month]
     st.caption("전체 시설 규모 · 일본인과 외국인의 합계 · 1명이 2박하면 2인박입니다.")
     st.caption("집중 지수 100은 이 지역의 연간 일평균입니다. 120은 20% 높고, 80은 20% 낮습니다. 과거 숙박 수요를 비교하는 지도로, 실제 거리 혼잡도는 측정하지 않습니다.")
@@ -95,6 +91,8 @@ def traveler(total,geo):
     if pd.notna(row["index"]):
         st.write(f"이 달의 하루 평균 숙박 수요는 같은 해 지역 평균의 {row['index']:.1f}%입니다.")
     st.caption("객실 가동률은 같은 전 시설 규모의 이용 객실 수 ÷ 이용 가능 객실 수입니다.")
+    st.write(climate_text(climate, code, month))
+    st.caption("대표 관측소의 1991–2020년 기후 평년값입니다. 선택한 숙박 연도의 날씨나 여행일 예보와 다릅니다.")
     unit=st.radio("월별 숙박 추이 기준",["월 합계","일평균"],horizontal=True)
     series=series.assign(daily=series.nights/series.month.map(lambda m:monthrange(year,m)[1]))
     fig=px.line(series,x="month",y="daily" if unit=="일평균" else "nights",markers=True,labels={"month":"월","nights":"숙박 연인원(인박)","daily":"일평균 숙박(인박/일)"},color_discrete_sequence=["#087b77"])
