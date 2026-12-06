@@ -1,5 +1,7 @@
 from pathlib import Path
 
+from PIL import Image
+
 import pandas as pd
 import plotly.express as px
 import streamlit as st
@@ -49,10 +51,35 @@ def rank_regions(averages, month, style):
     return view.sort_values(["score", primary, "code"], ascending=[False, not ascending, True])
 
 
+@st.cache_data
+def load_spots():
+    path = Path(__file__).parent / "data/prefecture_spots.csv"
+    return pd.read_csv(path, keep_default_na=False).set_index("code")
+
+
+def show_spot(code, spots):
+    if code not in spots.index:
+        return
+    spot = spots.loc[code]
+    st.markdown(f"**{spot.spot_name}**")
+    if not spot.image_url:
+        return
+    path = Path(__file__).parent / "data" / "spot_images" / f"{code:02d}.jpg"
+    try:
+        with Image.open(path) as photo:
+            photo.load()
+            st.image(photo, width=260)
+    except (OSError, ValueError):
+        return
+    st.caption("대표 관광명소 예시 · 지역 이해를 위한 참고 이미지")
+    license_text = f"[{spot.license}]({spot.license_url})" if spot.license_url else spot.license
+    st.caption(f"사진(축소본) · {spot.author} · [{spot.source_name}]({spot.source_url}) · {license_text}")
+
+
 def recommend(total, climate):
     st.subheader("어느 달에, 어느 지역으로 떠날까요?")
     st.write("여행 시기와 선호하는 여행 스타일을 선택하고 나에게 맞는 일본 여행지를 찾아보세요.")
-    st.caption("추천 지역은 도도부현 단위이며, 개별 도시와 관광 명소를 직접 추천하는 기능은 아닙니다.")
+    st.caption("추천 지역은 도도부현 단위이며, 개별 도시나 관광 명소를 직접 추천하는 기능은 아닙니다.")
     a, b = st.columns(2)
     month = a.selectbox("여행 예정 월", range(1, 13), index=9, format_func=lambda m:f"{m}월", key="pick_month")
     style = b.radio("선호하는 여행 스타일", [QUIET, POPULAR], key="pick_style")
@@ -66,15 +93,22 @@ def recommend(total, climate):
     if best.empty:
         st.info("세 해의 숙박 자료가 모두 있는 지역이 없습니다.")
         return
+    spots = load_spots()
     for position, (_, row) in enumerate(best.iterrows(), 1):
         with st.container(border=True):
-            st.markdown(f"**{position}위　{row.region}**")
-            st.write(f"월평균 숙박 {row.nights:,.0f}인박　·　평균 집중 지수 {row['index']:.1f}　·　평균 객실 가동률 {row.occupancy:.1f}%")
-            first = f"집중 지수 {row['index']:.1f}" if style == QUIET else f"숙박 규모 {row.nights:,.0f}인박"
-            st.caption(f"{first}와 가동률 {row.occupancy:.1f}%를 함께 비교한 결과, {month}월 상대 순위 점수는 {row.score:.1f}점입니다.")
-            st.write(climate_text(climate, row.code, month))
+            stats, picture = st.columns([2, 1])
+            with stats:
+                st.markdown(f"**{position}위　{row.region}**")
+                st.write(f"월평균 숙박 {row.nights:,.0f}인박　·　평균 집중 지수 {row['index']:.1f}　·　평균 객실 가동률 {row.occupancy:.1f}%")
+                first = f"집중 지수 {row['index']:.1f}" if style == QUIET else f"숙박 규모 {row.nights:,.0f}인박"
+                st.caption(f"{first}와 가동률 {row.occupancy:.1f}%를 함께 비교한 결과, {month}월 상대 순위 점수는 {row.score:.1f}점입니다.")
+                st.write(climate_text(climate, row.code, month))
+            with picture:
+                show_spot(row.code, spots)
     if style == QUIET:
         st.caption("47개 도도부현의 상대 순위에 따른 추천이며, 모든 추천 지역의 숙박 수요가 해당 지역의 연간 평균보다 낮다는 의미는 아닙니다.")
+    else:
+        st.caption("과거 숙박 연인원과 객실 가동률을 기준으로 선정한 지역이며, 실제 관광객 수나 관광지 혼잡도 순위는 아닙니다.")
     st.caption("본 추천은 2023–2025년 과거 숙박통계를 기반으로 한 참고 정보이며, 실제 관광지 혼잡도나 미래 여행객 수를 예측하지 않습니다.")
     metric = st.selectbox("추천 지역 비교 지표", ["상대 순위 점수", *WEATHER.values()])
     values = best.merge(climate[climate.month == month], on="code", how="left", validate="one_to_one")
