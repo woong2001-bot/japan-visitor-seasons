@@ -1,6 +1,6 @@
 from calendar import monthrange
 from demand import monthly_demand
-from destinations import climate_text
+from destinations import CLIMATE_NOTE, climate_text
 import json
 from pathlib import Path
 import shutil
@@ -92,7 +92,7 @@ def traveler(total,geo,climate):
         st.write(f"이 달의 하루 평균 숙박 수요는 같은 해 지역 평균의 {row['index']:.1f}%입니다.")
     st.caption("객실 가동률은 같은 전 시설 규모의 이용 객실 수 ÷ 이용 가능 객실 수입니다.")
     st.write(climate_text(climate, code, month))
-    st.caption("대표 관측소의 1991–2020년 기후 평년값입니다. 선택한 숙박 연도의 날씨나 여행일 예보와 다릅니다.")
+    st.caption(CLIMATE_NOTE)
     unit=st.radio("월별 숙박 추이 기준",["월 합계","일평균"],horizontal=True)
     series=series.assign(daily=series.nights/series.month.map(lambda m:monthrange(year,m)[1]))
     fig=px.line(series,x="month",y="daily" if unit=="일평균" else "nights",markers=True,labels={"month":"월","nights":"숙박 연인원(인박)","daily":"일평균 숙박(인박/일)"},color_discrete_sequence=["#087b77"])
